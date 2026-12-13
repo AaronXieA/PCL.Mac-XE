@@ -12,12 +12,14 @@ import UniformTypeIdentifiers
 struct InstanceConfigPage: View {
     @StateObject private var viewModel: InstanceConfigViewModel
     @StateObject private var instanceVM: InstanceViewModel
+    @StateObject private var modpackVM: ModpackViewModel
     @StateObject private var loadingVM: MyLoadingViewModel = .init(text: "加载中")
     @State private var iconRefreshId: Int = 0
 
     init(instanceManager: InstanceManager, id: String) {
         self._viewModel = .init(wrappedValue: .init(instanceManager: instanceManager, id: id))
         self._instanceVM = .init(wrappedValue: InstanceViewModel(instanceManager: instanceManager))
+        self._modpackVM = .init(wrappedValue: ModpackViewModel(instanceManager: instanceManager))
     }
 
     var body: some View {
@@ -40,6 +42,12 @@ struct InstanceConfigPage: View {
                     .frame(width: 120)
                     MyButton("更改图标") {
                         requestChangeIcon()
+                    }
+                    .frame(width: 120)
+                    MyButton("导出整合包") {
+                        Task {
+                            await modpackVM.exportModpack(viewModel.instance)
+                        }
                     }
                     .frame(width: 120)
                     MyButton("删除实例", type: .red) {

@@ -17,13 +17,14 @@ public struct ModpackIndex {
     }
     
     public enum Format: CustomStringConvertible {
-        case modrinth, curseforge, mcbbs, simple
+        case modrinth, curseforge, mcbbs, multimc, simple
         
         public var description: String {
             switch self {
             case .modrinth: "Modrinth"
             case .curseforge: "CurseForge"
             case .mcbbs: "MCBBS"
+            case .multimc: "MultiMC"
             case .simple: "包含 .minecraft 目录的压缩包"
             }
         }

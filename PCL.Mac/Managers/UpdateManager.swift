@@ -13,6 +13,9 @@ import ZIPFoundation
 class UpdateManager {
     public static let shared: UpdateManager = .init(URL(string: "https://api.github.com/repos/AaronXieA/PCL.Mac-XE/releases/latest")!)
 
+    /// GitHub API 被限流或无法访问时使用的备用版本清单，由 pcl.xrst.uk 缓存并代理。
+    private static let mirrorMetadataURL: URL = .init(string: "https://pcl.xrst.uk/api/launcher/update")!
+
     private let updateMetadataURL: URL
 
     private init(_ updateMetadataURL: URL) {
@@ -21,20 +24,29 @@ class UpdateManager {
 
     public func checkUpdates() async throws -> UpdateModel.Version? {
         if Metadata.debugMode { return nil }
-        let release: GitHubRelease = try await HTTPClient.shared.get(updateMetadataURL, revalidate: true).decode(GitHubRelease.self)
-        let latestVersion: String = release.tagName.hasPrefix("v") ? String(release.tagName.dropFirst()) : release.tagName
-        // 与「a.b.c.d」形式对齐：d 为热修复序号，对应 CFBundleVersion
-        guard isNewer(latestVersion, than: "\(Metadata.appVersion).\(Metadata.bundleVersion)") else { return nil }
-        guard let asset = release.assets.first(where: { $0.name.hasSuffix(".zip") }) else {
-            throw SimpleError("最新 Release 中没有可用的更新包")
+        let localVersion: String = "\(Metadata.appVersion).\(Metadata.bundleVersion)"
+        if let release = try? await HTTPClient.shared.get(updateMetadataURL, throwOnError: true, revalidate: true).decode(GitHubRelease.self) {
+            let latestVersion: String = release.tagName.hasPrefix("v") ? String(release.tagName.dropFirst()) : release.tagName
+            // 与「a.b.c.d」形式对齐：d 为热修复序号，对应 CFBundleVersion
+            guard isNewer(latestVersion, than: localVersion) else { return nil }
+            guard let asset = release.assets.first(where: { $0.name.hasSuffix(".zip") }) else {
+                throw SimpleError("最新 Release 中没有可用的更新包")
+            }
+            return UpdateModel.Version(
+                name: displayName(of: latestVersion),
+                bundleVersion: 0,
+                summary: release.body ?? "",
+                updateLogLinks: [.init(name: "GitHub 更新日志", url: release.htmlURL)],
+                downloads: .init(github: asset.browserDownloadURL, mirror: asset.browserDownloadURL, size: asset.size, sha1: nil)
+            )
         }
-        return UpdateModel.Version(
-            name: displayName(of: latestVersion),
-            bundleVersion: 0,
-            summary: release.body ?? "",
-            updateLogLinks: [.init(name: "GitHub 更新日志", url: release.htmlURL)],
-            downloads: .init(github: asset.browserDownloadURL, mirror: asset.browserDownloadURL, size: asset.size, sha1: nil)
-        )
+        
+        // GitHub 被限流或网络不可用时，回退到 xrst.uk 的版本清单，避免直接暴露解码错误
+        guard let payload = try? await HTTPClient.shared.get(Self.mirrorMetadataURL, throwOnError: true, revalidate: true).decode(UpdateModel.self) else {
+            throw SimpleError("无法获取最新版本信息，请检查网络后重试。")
+        }
+        guard isNewer(payload.latestVersion.name, than: localVersion) else { return nil }
+        return payload.latestVersion
     }
     
     /// 获取当前版本的更新内容。优先按当前版本号查找对应的 Release，失败时回退到最新 Release。
@@ -45,12 +57,21 @@ class UpdateManager {
         }
         for tag in tags {
             guard let url: URL = .init(string: "https://api.github.com/repos/AaronXieA/PCL.Mac-XE/releases/tags/\(tag)") else { continue }
-            if let release: GitHubRelease = try? await HTTPClient.shared.get(url, revalidate: true).decode(GitHubRelease.self) {
+            if let release: GitHubRelease = try? await HTTPClient.shared.get(url, throwOnError: true, revalidate: true).decode(GitHubRelease.self) {
                 return (release.tagName, release.body ?? "", release.htmlURL)
             }
         }
-        let release: GitHubRelease = try await HTTPClient.shared.get(updateMetadataURL, revalidate: true).decode(GitHubRelease.self)
-        return (release.tagName, release.body ?? "", release.htmlURL)
+        if let release: GitHubRelease = try? await HTTPClient.shared.get(updateMetadataURL, throwOnError: true, revalidate: true).decode(GitHubRelease.self) {
+            return (release.tagName, release.body ?? "", release.htmlURL)
+        }
+        
+        // GitHub API 不可用时，使用 xrst.uk 缓存的版本清单
+        if let payload = try? await HTTPClient.shared.get(Self.mirrorMetadataURL, throwOnError: true, revalidate: true).decode(UpdateModel.self) {
+            let version: UpdateModel.Version = payload.latestVersion
+            let url: URL = version.updateLogLinks.first?.url ?? URL(string: "https://github.com/AaronXieA/PCL.Mac-XE/releases")!
+            return (version.name, version.summary, url)
+        }
+        throw SimpleError("获取更新内容失败，请检查网络后重试。")
     }
     
     /// 将 `a.b.c.d` 形式的版本号展示为 `a.b.c (d)`。

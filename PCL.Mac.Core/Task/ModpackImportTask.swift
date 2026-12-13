@@ -145,6 +145,10 @@ public enum SimpleModpackImportTask {
                 }
             },
             .init(1, "__completion", display: false) { task, model in
+                if let sourceName = index.overridesDirectories.first.map({ URL(fileURLWithPath: $0).lastPathComponent }),
+                   sourceName != name {
+                    renameInstanceFiles(in: runningDirectory, from: sourceName, to: name)
+                }
                 try? FileManager.default.removeItem(at: runningDirectory.appending(path: ".incomplete"))
                 try await repository.load()
                 guard let instance = repository.instance(named: name) else {
@@ -161,4 +165,28 @@ public enum SimpleModpackImportTask {
     }
     
     public typealias Model = EmptyModel
+    
+    /// 当实例名与压缩包中的名称不一致时，重命名客户端清单与本体，并同步更新清单中的 `id`。
+    private static func renameInstanceFiles(in directory: URL, from oldName: String, to newName: String) {
+        let fileManager: FileManager = .default
+        
+        let oldManifestURL: URL = directory.appending(path: "\(oldName).json")
+        let newManifestURL: URL = directory.appending(path: "\(newName).json")
+        if fileManager.fileExists(atPath: oldManifestURL.path) {
+            if let data = try? Data(contentsOf: oldManifestURL),
+               var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                object["id"] = newName
+                if let newData = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+                    try? newData.write(to: oldManifestURL, options: .atomic)
+                }
+            }
+            try? fileManager.moveItem(at: oldManifestURL, to: newManifestURL)
+        }
+        
+        let oldJarURL: URL = directory.appending(path: "\(oldName).jar")
+        let newJarURL: URL = directory.appending(path: "\(newName).jar")
+        if fileManager.fileExists(atPath: oldJarURL.path) {
+            try? fileManager.moveItem(at: oldJarURL, to: newJarURL)
+        }
+    }
 }

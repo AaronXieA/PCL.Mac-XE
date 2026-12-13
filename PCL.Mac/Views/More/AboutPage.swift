@@ -29,7 +29,7 @@ struct AboutPage: View {
                     ProfileView(.local(.aaronXieA), "AaronXieA", "参考了大部分 PCL.Mac.Refactor 代码，PCL.Mac XE 作者！",
                                 .init("GitHub 主页", "https://github.com/AaronXieA"))
                     
-                    ProfileView(.local(.pclMac), "PCL.Mac XE", "当前版本：\(Metadata.appVersion) (\(Metadata.bundleVersion))",
+                    ProfileView(.local(.pclMac), "PCL.Mac XE", "当前版本：\(Metadata.displayVersion)",
                                 .init("GitHub 仓库", "https://github.com/AaronXieA/PCL.Mac-XE"),
                                 .init("更新了什么？", action: { showChangelog() }))
                 }

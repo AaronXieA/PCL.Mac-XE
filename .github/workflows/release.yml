@@ -59,11 +59,11 @@ jobs:
           mkdir -p dmg_temp/.background
           cp Packaging/background.png dmg_temp/.background/background.png
 
-          hdiutil create -volname "PCL.Mac" -srcfolder "dmg_temp" -ov -format UDZO "PCL.Mac-${{ env.TAG_NAME }}.dmg"
+          hdiutil create -volname "PCL.Mac" -srcfolder "dmg_temp" -ov -format UDZO "PCL.Mac-${{ env.VERSION_NUMBER }}.dmg"
       
       - name: Process artifact
         run: |
-          ditto -c -k --sequesterRsrc --keepParent "./artifact/PCL.Mac XE.app" "./PCL.Mac-${{ env.TAG_NAME }}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "./artifact/PCL.Mac XE.app" "./PCL.Mac-${{ env.VERSION_NUMBER }}.zip"
           ditto -c -k --sequesterRsrc --keepParent ./artifact/build.xcarchive ./build.xcarchive.zip
       
       - name: Create release
@@ -75,8 +75,8 @@ jobs:
             NOTES_ARGS=(--generate-notes)
           fi
           gh release create $TAG_NAME \
-            "PCL.Mac-${{ env.TAG_NAME }}.dmg" \
-            "PCL.Mac-${{ env.TAG_NAME }}.zip" \
+            "PCL.Mac-${{ env.VERSION_NUMBER }}.dmg" \
+            "PCL.Mac-${{ env.VERSION_NUMBER }}.zip" \
             "build.xcarchive.zip" \
             --title "PCL.Mac XE $VERSION_NUMBER" \
             "${NOTES_ARGS[@]}" \

@@ -98,7 +98,7 @@ struct DemoHomepageView: View {
                     MyButton("错误弹窗", type: .red) {
                         MessageBoxManager.shared.showText(
                             title: "Minecraft 发生崩溃",
-                            content: "你的游戏发生了一些问题，无法继续运行。\n很抱歉，PCL.Mac XE 暂时没有崩溃分析功能……\n\n若要寻求帮助，请点击“导出崩溃报告”并将导出的文件发给他人，而不是发送关于此页面的图片！！！",
+                            content: "你的游戏发生了一些问题，无法继续运行。\n\nPCL.Mac XE 已完成崩溃分析：\n名为 ExampleMod 的 Mod 导致了游戏出错。\n你可以尝试禁用此 Mod，然后观察游戏是否还会崩溃。\n\n若要寻求帮助，请点击“导出崩溃报告”并将导出的文件发给他人，而不是发送关于此页面的图片。",
                             level: .error
                         )
                     }

@@ -264,6 +264,7 @@
 				ECC26BC02EBEDD67002B7E3E /* Frameworks */,
 				ECC26BC12EBEDD67002B7E3E /* Resources */,
 				EC996B452EBEE80F0094E524 /* Embed Frameworks */,
+				ECB0B0B12F5A000000000001 /* Set Bundle Version */,
 			);
 			buildRules = (
 			);
@@ -361,6 +362,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		ECB0B0B12F5A000000000001 /* Set Bundle Version */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Set Bundle Version";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "BUILD_NUMBER=$(cd \"${SRCROOT}\" && git rev-list --count HEAD 2>/dev/null || true)\nif [ -z \"${BUILD_NUMBER}\" ]; then\n    BUILD_NUMBER=\"${CURRENT_PROJECT_VERSION:-1}\"\nfi\nif [ -n \"${TARGET_BUILD_DIR}\" ] && [ -n \"${INFOPLIST_PATH}\" ]; then\n    /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion ${BUILD_NUMBER}\" \"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\" 2>/dev/null || true\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		EC71A3292EC034AA006E496F /* Sources */ = {
@@ -649,6 +672,7 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PCL.Mac/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "PCL.Mac XE";
@@ -682,6 +706,7 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PCL.Mac/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "PCL.Mac XE";

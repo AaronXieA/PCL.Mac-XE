@@ -100,9 +100,14 @@ class MinecraftLaunchManager: ObservableObject {
     
     private func onGameCrash(instance: MinecraftInstance, options: LaunchOptions, logURL: URL) {
         hint("检测到 Minecraft 发生崩溃，崩溃分析已开始……", type: .critical)
+        let analysis: CrashAnalysisResult = CrashAnalyzer.analyze(
+            instance: instance,
+            options: options,
+            gameLogURL: logURL
+        )
         MessageBoxManager.shared.showText(
             title: "Minecraft 发生崩溃",
-            content: "你的游戏发生了一些问题，无法继续运行。\n很抱歉，PCL.Mac XE 暂时没有崩溃分析功能……\n\n若要寻求帮助，请点击“导出崩溃报告”并将导出的文件发给他人，而不是发送关于此页面的图片！！！",
+            content: analysis.message,
             level: .error,
             .no(label: "返回"),
             .yes(label: "导出崩溃报告")
@@ -119,7 +124,14 @@ class MinecraftLaunchManager: ObservableObject {
                 panel.beginSheetModal(for: NSApplication.shared.windows.first!) { result in
                     guard let url: URL = panel.url else { return }
                     do {
-                        try self.exportCrashReport(for: instance, to: url, with: fileName, options: options, logURL: logURL)
+                        try self.exportCrashReport(
+                            for: instance,
+                            to: url,
+                            with: fileName,
+                            options: options,
+                            logURL: logURL,
+                            analysis: analysis
+                        )
                         log("导出崩溃报告成功")
                     } catch {
                         err("导出崩溃报告失败：\(error.localizedDescription)")
@@ -130,14 +142,21 @@ class MinecraftLaunchManager: ObservableObject {
         }
     }
     
-    private func exportCrashReport(for instance: MinecraftInstance, to destination: URL, with fileName: String, options: LaunchOptions, logURL: URL) throws {
+    private func exportCrashReport(
+        for instance: MinecraftInstance,
+        to destination: URL,
+        with fileName: String,
+        options: LaunchOptions,
+        logURL: URL,
+        analysis: CrashAnalysisResult
+    ) throws {
         let reportURL: URL = URLConstants.tempURL.appending(path: fileName)
         try FileManager.default.createDirectory(at: reportURL, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: reportURL) }
         
         let launcherInfo: LauncherInfo = .init(
             launcher: "PCL.Mac XE",
-            launcherVersion: Metadata.appVersion,
+            launcherVersion: Metadata.displayVersion,
             minecraftVersion: instance.version.id,
             javaVersion: options.javaRuntime.version,
             javaArchitecture: options.javaRuntime.architecture.rawValue,
@@ -146,12 +165,37 @@ class MinecraftLaunchManager: ObservableObject {
         
         try JSONEncoder.shared.encode(launcherInfo).write(to: reportURL.appending(path: "launcher-info.json"))
         
-        if FileManager.default.fileExists(atPath: logURL.path) {
-            try FileManager.default.moveItem(at: logURL, to: reportURL.appending(path: "game-log.log"))
+        // 先写入分析结果与已读取到的日志
+        let analysisText: String = analysis.reasons.isEmpty
+            ? "未命中已知崩溃规则。"
+            : analysis.reasons.joined(separator: "\n\n")
+        try analysisText.write(
+            to: reportURL.appending(path: "crash-analysis.txt"),
+            atomically: true,
+            encoding: .utf8
+        )
+        for (name, content) in analysis.logFiles where name != "game-log.log" {
+            try content.write(
+                to: reportURL.appending(path: name),
+                atomically: true,
+                encoding: .utf8
+            )
         }
         
+        if FileManager.default.fileExists(atPath: logURL.path) {
+            try FileManager.default.moveItem(at: logURL, to: reportURL.appending(path: "game-log.log"))
+        } else if let content = analysis.logFiles["game-log.log"] {
+            try content.write(
+                to: reportURL.appending(path: "game-log.log"),
+                atomically: true,
+                encoding: .utf8
+            )
+        }
+        
+        // 分析时没找到的新崩溃报告，再兜底复制一份
         let crashReportDirectory: URL = instance.url.appending(path: "crash-reports")
-        if FileManager.default.fileExists(atPath: crashReportDirectory.path) {
+        if !FileManager.default.fileExists(atPath: reportURL.appending(path: "crash-report.txt").path),
+           FileManager.default.fileExists(atPath: crashReportDirectory.path) {
             let crashReports: [URL] = try FileManager.default.contentsOfDirectory(at: crashReportDirectory, includingPropertiesForKeys: [.contentModificationDateKey])
             if let latestCrashReport: URL = crashReports
                 .filter({ (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false })

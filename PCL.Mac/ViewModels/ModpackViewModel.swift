@@ -6,6 +6,8 @@
 //
 
 import Foundation
+import AppKit
+import UniformTypeIdentifiers
 import Core
 
 class ModpackViewModel: ObservableObject {
@@ -74,7 +76,7 @@ class ModpackViewModel: ObservableObject {
             case .unknownFormat:
                 MessageBoxManager.shared.showText(
                     title: "不支持的整合包格式",
-                    content: "很抱歉，PCL.Mac XE 目前只支持导入 Modrinth、CurseForge、MCBBS 和普通压缩包格式的整合包，不支持这个整合包使用的格式……",
+                    content: "很抱歉，PCL.Mac XE 目前只支持导入 Modrinth、CurseForge、MCBBS、MultiMC 和普通压缩包格式的整合包，不支持这个整合包使用的格式……",
                     level: .error
                 )
             case .missingCurseforgeClient:
@@ -96,5 +98,114 @@ class ModpackViewModel: ObservableObject {
                 handleUnknownError(error)
             }
         } catch {} // 不知道为什么必须加个 catch 兜底，上面的两个 catch 明明已经覆盖到所有声明了
+    }
+    
+    /// 将实例导出为整合包。
+    @MainActor
+    func exportModpack(_ instance: MinecraftInstance) async {
+        let formats: [ModpackExportFormat] = ModpackExportFormat.allCases
+        let items: [ListItem] = formats.map { format in
+            .init(image: .system("shippingbox"), name: format.localizedName, description: format.formatDescription)
+        }
+        guard let selected = await MessageBoxManager.shared.showListAsync(title: "选择整合包格式", items: items),
+              formats.indices.contains(selected) else {
+            return
+        }
+        let format: ModpackExportFormat = formats[selected]
+        
+        guard let name = await MessageBoxManager.shared.showInputAsync(
+            title: "导出整合包 - 输入名称",
+            initialContent: instance.name
+        )?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+            return
+        }
+        
+        let panel: NSSavePanel = .init()
+        panel.title = "导出整合包"
+        panel.nameFieldStringValue = "\(name).\(format.fileExtension)"
+        panel.canCreateDirectories = true
+        if let type = UTType(filenameExtension: format.fileExtension) {
+            panel.allowedContentTypes = [type]
+        }
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        
+        let curseforgeClient: CurseForgeAPIClient? = Secrets.shared.curseforgeApiKey.flatMap { key in
+            key.isEmpty ? nil : .init(apiKey: key)
+        }
+        let model: ExportTaskModel = .init(
+            instance: instance,
+            format: format,
+            destination: destination,
+            configuration: .init(
+                name: name,
+                summary: "由 PCL.Mac XE 从实例 \(instance.name) 导出。"
+            ),
+            curseforgeClient: curseforgeClient
+        )
+        let task: MyTask<ExportTaskModel> = .init(
+            name: "导出整合包：\(name)",
+            model: model,
+            .init(0, "导出整合包") { subTask, model in
+                let service: ModpackExportService = .init(instance: model.instance, curseforgeClient: model.curseforgeClient)
+                model.result = try await service.export(
+                    format: model.format,
+                    to: model.destination,
+                    configuration: model.configuration
+                ) { progress, _ in
+                    subTask.setProgress(progress)
+                }
+            }
+        )
+        TaskManager.shared.execute(task: task, display: false) { error in
+            if let error, !error.isCancellationError {
+                MessageBoxManager.shared.showText(
+                    title: "导出整合包失败",
+                    content: error.localizedDescription,
+                    level: .error,
+                    .yes(label: "关闭")
+                )
+                return
+            }
+            guard let result = model.result else { return }
+            var content: String = "已导出到：\n\(result.url.path)\n\n共 \(result.totalMods) 个 Mod，成功匹配 \(result.matchedMods) 个。"
+            if model.format == .curseforge, model.curseforgeClient == nil, result.totalMods > 0 {
+                content += "\n\n未配置 CurseForge API Key，所有 Mod 都已放入 overrides 文件夹。整合包仍可正常使用，但无法作为在线依赖显示。"
+            }
+            MessageBoxManager.shared.showText(
+                title: "导出整合包成功",
+                content: content,
+                level: .info,
+                .init(id: 0, label: "关闭", type: .normal),
+                .init(id: 1, label: "在访达中显示", type: .highlight)
+            ) { button in
+                if button == 1 {
+                    NSWorkspace.shared.activateFileViewerSelecting([result.url])
+                }
+            }
+        }
+        AppRouter.shared.append(.tasks)
+    }
+}
+
+private final class ExportTaskModel: TaskModel {
+    let instance: MinecraftInstance
+    let format: ModpackExportFormat
+    let destination: URL
+    let configuration: ModpackExportConfiguration
+    let curseforgeClient: CurseForgeAPIClient?
+    var result: ModpackExportResult?
+    
+    init(
+        instance: MinecraftInstance,
+        format: ModpackExportFormat,
+        destination: URL,
+        configuration: ModpackExportConfiguration,
+        curseforgeClient: CurseForgeAPIClient?
+    ) {
+        self.instance = instance
+        self.format = format
+        self.destination = destination
+        self.configuration = configuration
+        self.curseforgeClient = curseforgeClient
     }
 }

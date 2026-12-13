@@ -62,7 +62,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             exit(1)
         }
         LogManager.shared.enableLogging()
-        log("正在启动 PCL.Mac XE \(Metadata.appVersion)")
+        log("正在启动 PCL.Mac XE \(Metadata.displayVersion)")
         
         debug("系统信息：macOS \(ProcessInfo.processInfo.operatingSystemVersionString) \(Architecture.systemArchitecture())")
         

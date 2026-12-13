@@ -10,6 +10,7 @@ import Foundation
 public enum Metadata {
     public static let appVersion: String = value(forKey: "CFBundleShortVersionString")
     public static let bundleVersion: Int = intValue(forKey: "CFBundleVersion")
+    public static let displayVersion: String = "\(appVersion)(\(bundleVersion))"
     public static let debugMode: Bool = boolValue(forKey: "DebugMode")
     
     private static func value(forKey key: String) -> String {

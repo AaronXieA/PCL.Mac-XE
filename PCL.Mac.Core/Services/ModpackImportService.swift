@@ -134,6 +134,8 @@ public class ModpackImportService {
                 files: index.files.map { ModpackIndex.CurseForgeFile(client: curseforgeClient, file: $0) },
                 overridesDirectories: index.overridesDirectory.map { [$0] } ?? []
             )
+        } else if let mmcPackEntry = archive.first(where: { $0.path == "mmc-pack.json" || $0.path.hasSuffix("/mmc-pack.json") }) {
+            return try loadMultiMCIndex(from: mmcPackEntry, in: archive)
         }
         
         for entry in archive where entry.path.hasSuffix("/") {
@@ -165,6 +167,74 @@ public class ModpackImportService {
             throw .unsupportedModLoader(name: loader.0.capitalized)
         }
         return (modLoader, loader.1)
+    }
+    
+    /// 解析 MultiMC / Prism Launcher 格式的整合包。
+    private func loadMultiMCIndex(from entry: Entry, in archive: Archive) throws(LoadError) -> ModpackIndex {
+        let index: MultiMCModpackIndex = try decodeIndex(from: entry, in: archive)
+        guard let minecraftVersion = index.components.first(where: { $0.uid == "net.minecraft" })?.version else {
+            throw .unknownFormat
+        }
+        
+        let modLoader: (ModLoader, String)?
+        if let component = index.components.first(where: { $0.uid == "net.fabricmc.fabric-loader" }), let version = component.version {
+            modLoader = (.fabric, version)
+        } else if let component = index.components.first(where: { $0.uid == "net.neoforged" || $0.uid == "net.neoforged.neoforge" }), let version = component.version {
+            modLoader = (.neoforge, stripMinecraftVersionPrefix(version, minecraftVersion: minecraftVersion))
+        } else if let component = index.components.first(where: { $0.uid == "net.minecraftforge" }), let version = component.version {
+            modLoader = (.forge, stripMinecraftVersionPrefix(version, minecraftVersion: minecraftVersion))
+        } else if index.components.contains(where: { $0.uid == "org.quiltmc.quilt-loader" }) {
+            throw .unsupportedModLoader(name: "Quilt")
+        } else if index.components.contains(where: { $0.uid == "com.mumfrey.liteloader" || $0.uid == "org.multimc.liteloader" }) {
+            throw .unsupportedModLoader(name: "LiteLoader")
+        } else {
+            modLoader = nil
+        }
+        
+        let parentPath: String = String(entry.path.dropLast("mmc-pack.json".count))
+        var overridesDirectories: [String] = []
+        for candidate in ["minecraft", ".minecraft"] {
+            if archive.contains(where: { $0.path == parentPath + candidate || $0.path.hasPrefix(parentPath + candidate + "/") }) {
+                overridesDirectories.append(parentPath + candidate)
+            }
+        }
+        guard !overridesDirectories.isEmpty else { throw .unknownFormat }
+        
+        var name: String = parentPath.isEmpty ? "" : URL(fileURLWithPath: String(parentPath.dropLast())).lastPathComponent
+        if let instanceConfigEntry = archive.first(where: { $0.path == parentPath + "instance.cfg" }),
+           let data = try? archive.extract(instanceConfigEntry),
+           let text = String(data: data, encoding: .utf8) {
+            for line in text.split(separator: "\n") {
+                let trimmed: String = line.trimmingCharacters(in: .whitespaces)
+                guard trimmed.hasPrefix("name=") else { continue }
+                let value: String = String(trimmed.dropFirst("name=".count))
+                if !value.isEmpty {
+                    name = value.replacingOccurrences(of: "\\", with: "")
+                }
+                break
+            }
+        }
+        if name.isEmpty {
+            name = "MultiMC 整合包"
+        }
+        
+        return .init(
+            format: .multimc,
+            name: name,
+            version: "未知",
+            author: nil,
+            description: "MultiMC / Prism Launcher 整合包。",
+            minecraftVersion: .init(minecraftVersion),
+            modLoader: modLoader,
+            files: [],
+            overridesDirectories: overridesDirectories
+        )
+    }
+    
+    /// 去掉 MultiMC 组件版本中可能存在的 Minecraft 版本前缀（如 `1.20.1-47.2.0`）。
+    private func stripMinecraftVersionPrefix(_ version: String, minecraftVersion: String) -> String {
+        let prefix: String = minecraftVersion + "-"
+        return version.hasPrefix(prefix) ? String(version.dropFirst(prefix.count)) : version
     }
     
     private func decodeIndex<T: Decodable>(from entry: Entry, in archive: Archive) throws(LoadError) -> T {
