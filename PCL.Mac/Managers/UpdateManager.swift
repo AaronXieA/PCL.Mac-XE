@@ -29,7 +29,9 @@ class UpdateManager {
             let latestVersion: String = release.tagName.hasPrefix("v") ? String(release.tagName.dropFirst()) : release.tagName
             // 与「a.b.c.d」形式对齐：d 为热修复序号，对应 CFBundleVersion
             guard isNewer(latestVersion, than: localVersion) else { return nil }
-            guard let asset = release.assets.first(where: { $0.name.hasSuffix(".zip") }) else {
+            let asset = release.assets.first(where: { $0.name.hasPrefix("PCL.Mac-") && $0.name.hasSuffix(".zip") })
+                ?? release.assets.first(where: { $0.name.hasSuffix(".zip") && !$0.name.lowercased().contains("xcarchive") })
+            guard let asset else {
                 throw SimpleError("最新 Release 中没有可用的更新包")
             }
             return UpdateModel.Version(

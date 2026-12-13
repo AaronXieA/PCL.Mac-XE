@@ -68,7 +68,6 @@ jobs:
       - name: Process artifact
         run: |
           ditto -c -k --sequesterRsrc --keepParent "./artifact/PCL.Mac XE.app" "./PCL.Mac-${{ env.VERSION_NUMBER }}.zip"
-          ditto -c -k --sequesterRsrc --keepParent ./artifact/build.xcarchive ./build.xcarchive.zip
       
       - name: Create release
         run: |
@@ -81,7 +80,6 @@ jobs:
           gh release create $TAG_NAME \
             "PCL.Mac-${{ env.VERSION_NUMBER }}.dmg" \
             "PCL.Mac-${{ env.VERSION_NUMBER }}.zip" \
-            "build.xcarchive.zip" \
             --title "PCL.Mac XE $VERSION_NUMBER" \
             "${NOTES_ARGS[@]}" \
             --draft
