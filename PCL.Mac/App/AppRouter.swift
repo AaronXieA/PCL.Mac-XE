@@ -162,7 +162,8 @@ struct AppSidebarView: View {
     @ObservedObject private var router: AppRouter = .shared
     @ObservedObject private var backgroundManager: BackgroundManager = .shared
     @State private var width: CGFloat = 0
-    @State private var animationProgress: Double = 0
+    /// 各导航项在侧边栏坐标系中的位置，供选中提示条跨分组滑动。
+    @State private var itemFrames: [AppRoute: CGRect] = [:]
     
     init() {}
     
@@ -180,6 +181,20 @@ struct AppSidebarView: View {
         }
     }
     
+    /// 当前侧边栏的类型标识，切换时重新播放逐项入场动画。
+    private var identity: String {
+        switch router.last {
+        case .tasks: "tasks"
+        case .instanceList: "instance-list"
+        case .instanceSettings, .instanceConfig, .installedResources: "instance-settings"
+        case .minecraftDownload, .modDownload, .resourcepackDownload, .shaderpackDownload, .modpackDownload: "download"
+        case .multiplayer, .multiplayerSub, .multiplayerSettings: "multiplayer"
+        case .settings, .launcherSettings, .javaSettings, .otherSettings: "settings"
+        case .more, .about, .toolbox: "more"
+        default: "launch"
+        }
+    }
+    
     var body: some View {
         ZStack(alignment: .leading) {
             Rectangle()
@@ -189,30 +204,41 @@ struct AppSidebarView: View {
                 .zIndex(10)
             
             AnyView(sidebar)
-                .opacity(animationProgress)
-                .scaleEffect(animationProgress * 0.04 + 0.96)
-                .zIndex(11)
                 .frame(width: sidebar.width)
+                .id(identity)
+                .transition(.opacity)
+                .zIndex(11)
         }
+        .overlay(alignment: .topLeading) {
+            if let frame = itemFrames[router.last] {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color.color3)
+                    .frame(width: 4, height: 24)
+                    .offset(x: frame.minX, y: frame.minY + (frame.height - 24) / 2)
+                    .animation(PCLAnimation.fluentEaseOut(0.22), value: frame.minY)
+                    .allowsHitTesting(false)
+            }
+        }
+        .coordinateSpace(name: "sidebar")
+        .onPreferenceChange(SidebarItemFrameKey.self) { frames in
+            if frames != itemFrames {
+                itemFrames = frames
+            }
+        }
+        .animation(PCLAnimation.fluentEaseOut(0.12), value: identity)
         .onAppear {
             width = sidebar.width
-            // 当前一定是启动页面，直接开始动画
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) {
-                animationProgress = 1.0
-            }
         }
         .onChange(of: sidebar.width) { newWidth in
             withAnimation(.spring(response: 0.16, dampingFraction: 1.0)) {
                 width = newWidth
             }
-            switch router.last {
-            case .launch, .tasks:
-                animationProgress = 0.0
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) {
-                    animationProgress = 1.0
-                }
-            default:
-                break
+        }
+        .onChange(of: identity) { _ in
+            // 清除上一侧边栏残留的位置信息，避免提示条定位到旧页面。
+            itemFrames = [:]
+            withAnimation(.spring(response: 0.16, dampingFraction: 1.0)) {
+                width = sidebar.width
             }
         }
     }
