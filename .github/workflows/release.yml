@@ -17,6 +17,8 @@ jobs:
   release:
     runs-on: macos-26
     needs: build
+    env:
+      HAS_NOTARY_CREDENTIALS: ${{ secrets.MACOS_NOTARY_APPLE_ID != '' && secrets.MACOS_NOTARY_PASSWORD != '' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -37,10 +39,12 @@ jobs:
           path: ./artifact
           skip-decompress: true
       
+      - name: Extract artifact
+        run: ditto -x -k ./artifact/PCL.Mac-artifact.zip ./artifact
+      
       - name: Notarize app
+        if: env.HAS_NOTARY_CREDENTIALS == 'true'
         run: |
-          ditto -x -k ./artifact/PCL.Mac-artifact.zip ./artifact
-          
           ditto -c -k --sequesterRsrc --keepParent "./artifact/PCL.Mac XE.app" ./PCL.Mac.zip
           xcrun notarytool submit "./PCL.Mac.zip" \
             --apple-id "${{ secrets.MACOS_NOTARY_APPLE_ID }}" \

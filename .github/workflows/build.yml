@@ -38,6 +38,8 @@ on:
 jobs:
   build:
     runs-on: macos-26
+    env:
+      HAS_SIGNING_CERT: ${{ secrets.MACOS_CERTIFICATE != '' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -54,7 +56,7 @@ jobs:
           EOF
 
       - name: Import codesign cert
-        if: ${{ inputs.build_configuration == 'Release' }}
+        if: ${{ inputs.build_configuration == 'Release' && env.HAS_SIGNING_CERT == 'true' }}
         uses: apple-actions/import-codesign-certs@v7
         with:
           p12-file-base64: ${{ secrets.MACOS_CERTIFICATE }}
@@ -71,13 +73,21 @@ jobs:
             -archivePath build
           )
 
-          if [ "${{ inputs.build_configuration }}" = "Release" ]; then
+          if [ "${{ inputs.build_configuration }}" = "Release" ] && [ "$HAS_SIGNING_CERT" = "true" ]; then
             xcodebuild archive \
               "${COMMON_ARGS[@]}" \
               CODE_SIGN_STYLE=Manual \
               CODE_SIGN_IDENTITY="${{ secrets.MACOS_SIGNING_IDENTITY }}" \
               DEVELOPMENT_TEAM="${{ secrets.MACOS_SIGNING_TEAM }}" \
               ENABLE_HARDENED_RUNTIME=YES
+          elif [ "${{ inputs.build_configuration }}" = "Release" ]; then
+            echo "未配置签名证书，使用 ad-hoc 签名构建"
+            xcodebuild archive \
+              "${COMMON_ARGS[@]}" \
+              CODE_SIGN_STYLE=Manual \
+              CODE_SIGN_IDENTITY="-" \
+              CODE_SIGNING_REQUIRED=NO \
+              ENABLE_HARDENED_RUNTIME=NO
           else
             xcodebuild archive \
               "${COMMON_ARGS[@]}"
