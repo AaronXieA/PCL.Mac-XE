@@ -156,17 +156,9 @@ class ModpackViewModel: ObservableObject {
                 }
             }
         )
-        TaskManager.shared.execute(task: task, display: false) { error in
-            if let error, !error.isCancellationError {
-                MessageBoxManager.shared.showText(
-                    title: "导出整合包失败",
-                    content: error.localizedDescription,
-                    level: .error,
-                    .yes(label: "关闭")
-                )
-                return
-            }
-            guard let result = model.result else { return }
+        TaskManager.shared.execute(task: task) { error in
+            // 导出失败时由 TaskManager 统一弹出错误窗口，这里只处理导出成功的情况。
+            guard error == nil, let result = model.result else { return }
             var content: String = "已导出到：\n\(result.url.path)\n\n共 \(result.totalMods) 个 Mod，成功匹配 \(result.matchedMods) 个。"
             if model.format == .curseforge, model.curseforgeClient == nil, result.totalMods > 0 {
                 content += "\n\n未配置 CurseForge API Key，所有 Mod 都已放入 overrides 文件夹。整合包仍可正常使用，但无法作为在线依赖显示。"

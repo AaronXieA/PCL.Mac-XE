@@ -11,6 +11,7 @@ import Core
 struct ResourceInstallPage: View {
     @StateObject private var viewModel: ResourceInstallViewModel
     @StateObject private var instanceVM: InstanceViewModel
+    @ObservedObject private var favorites: FavoritesManager = .shared
     @State private var currentPage: Int = 0
     
     private let instanceManager: InstanceManager
@@ -33,15 +34,36 @@ struct ResourceInstallPage: View {
         self._instanceVM = .init(wrappedValue: InstanceViewModel(instanceManager: instanceManager))
     }
     
+    private var sourceButtonTitle: String {
+        switch viewModel.project.source {
+        case .modrinth: "Modrinth"
+        case .curseforge: "CurseForge"
+        }
+    }
+    
+    private var sourceURL: URL {
+        switch viewModel.project.source {
+        case .modrinth(let projectId):
+            URL(string: "https://modrinth.com/project/\(projectId)")!
+        case .curseforge(let modId, let slug):
+            URL(string: "https://www.curseforge.com/minecraft/worlds/\(slug ?? String(modId))")
+                ?? URL(string: "https://www.curseforge.com/projects/\(modId)")!
+        }
+    }
+    
     var body: some View {
         CardContainer {
             MyCard(nil) {
                 ProjectListItemView(project: viewModel.project, primary: true)
                 HStack {
-                    MyButton("Modrinth", type: .highlight) {
-                        NSWorkspace.shared.open(URL(string: "https://modrinth.com/project/\(viewModel.project.id)")!)
+                    MyButton(sourceButtonTitle, type: .highlight) {
+                        NSWorkspace.shared.open(sourceURL)
                     }
                     .frame(width: 120)
+                    MyButton(favorites.isFavorite(viewModel.project) ? "取消收藏" : "收藏") {
+                        favorites.toggle(viewModel.project)
+                    }
+                    .frame(width: 100)
                     Spacer(minLength: 0)
                 }
                 .frame(height: 35)

@@ -37,7 +37,16 @@ struct DownloadSidebar: Sidebar {
                 .init(.modDownload, .iconMod, "Mod"),
                 .init(.resourcepackDownload, .iconPicture, "资源包"),
                 .init(.shaderpackDownload, .iconSun, "光影包"),
+                .init(.worldDownload, .iconMap, "地图"),
                 .init(.modpackDownload, .iconBox, "整合包")
+            )
+            
+            MyText("我的", size: 12, color: .colorGray2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 13)
+                .padding(.top, 20)
+            MyNavigationList(
+                .init(.favorites, .iconStar, "收藏夹")
             )
             Spacer()
         }

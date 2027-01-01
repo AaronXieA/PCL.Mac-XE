@@ -49,6 +49,58 @@ public class CurseForgeAPIClient {
         return try response.decode(Response<[CurseForgeModFile]>.self).data
     }
     
+    /// 获取某个项目的文件列表（不按游戏版本与加载器筛选）。
+    public func files(ofMod modId: Int32, pageSize: Int = 50, index: Int = 0) async throws -> [CurseForgeModFile] {
+        let response = try await request("/v1/mods/\(modId)/files", body: [
+            "index": index,
+            "pageSize": pageSize
+        ])
+        guard response.statusCode == 200 else { return [] }
+        return try response.decode(Response<[CurseForgeModFile]>.self).data
+    }
+    
+    /// 搜索 CurseForge 项目。
+    /// - Parameters:
+    ///   - classId: 项目类型（6 模组、12 资源包、17 地图、4471 整合包、6552 光影）。
+    ///   - query: 搜索关键词。
+    ///   - gameVersion: 过滤游戏版本。
+    ///   - modLoader: 过滤加载器。
+    ///   - sortField: 排序字段。
+    ///   - pageSize: 每页数量。
+    ///   - index: 起始偏移量。
+    public func search(
+        classId: Int,
+        query: String? = nil,
+        gameVersion: String? = nil,
+        modLoader: ModLoader? = nil,
+        sortField: Int = 2,
+        pageSize: Int = 40,
+        index: Int = 0
+    ) async throws -> CurseForgeSearchResponse {
+        var body: [String: Any] = [
+            "gameId": 432,
+            "classId": classId,
+            "sortOrder": "desc",
+            "sortField": sortField,
+            "pageSize": pageSize,
+            "index": index
+        ]
+        if let query, !query.isEmpty {
+            body["searchFilter"] = query
+        }
+        if let gameVersion, !gameVersion.isEmpty {
+            body["gameVersion"] = gameVersion
+        }
+        if let modLoader {
+            body["modLoaderType"] = modLoader.curseForgeType
+        }
+        let response = try await request("/v1/mods/search", body: body)
+        guard response.statusCode == 200 else {
+            throw SimpleError("CurseForge 搜索失败（状态码 \(response.statusCode)）")
+        }
+        return try response.decode(CurseForgeSearchResponse.self)
+    }
+    
     private func request(
         _ path: String,
         method: String = "GET",

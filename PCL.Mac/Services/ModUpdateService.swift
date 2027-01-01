@@ -50,9 +50,19 @@ enum ModUpdateService {
         let newRelativePath: String
     }
     
+    /// Mod 目录中单个文件的状态，用于判断更新后是否被手动改动。
+    private struct ModFileState: Codable, Equatable {
+        let relativePath: String
+        let size: Int64
+        /// 修改时间（毫秒）。
+        let modificationTime: Int64
+    }
+    
     private struct BackupManifest: Codable {
         let createdAt: Date
         let records: [BackupRecord]
+        /// 更新完成时 Mod 目录的快照；旧版本备份没有该字段。
+        let modSnapshot: [ModFileState]?
     }
     
     private enum BackupError: LocalizedError {
@@ -388,7 +398,7 @@ enum ModUpdateService {
         // 替换前先备份旧文件，便于撤回
         let batchURL: URL = backupRoot(instanceURL: instanceURL).appending(path: backupDirectoryName())
         let records: [BackupRecord] = try backup(entries, instanceURL: instanceURL, batchURL: batchURL)
-        let manifest: BackupManifest = .init(createdAt: .init(), records: records)
+        let manifest: BackupManifest = .init(createdAt: .init(), records: records, modSnapshot: nil)
         try JSONEncoder().encode(manifest).write(to: batchURL.appending(path: "manifest.json"))
         
         let total: Double = Double(entries.count)
@@ -435,6 +445,14 @@ enum ModUpdateService {
             try? fileManager.removeItem(at: batchURL)
             throw error
         }
+        
+        // 记录更新完成后的 Mod 目录快照，用于判断之后是否被手动改动
+        let manifestWithSnapshot: BackupManifest = .init(
+            createdAt: manifest.createdAt,
+            records: records,
+            modSnapshot: modSnapshot(instanceURL: instanceURL)
+        )
+        try? JSONEncoder().encode(manifestWithSnapshot).write(to: batchURL.appending(path: "manifest.json"))
         
         pruneBackups(instanceURL: instanceURL, keeping: 10)
     }
@@ -500,6 +518,42 @@ enum ModUpdateService {
     /// 是否存在可撤回的更新记录。
     static func hasBackup(for instance: MinecraftInstance) -> Bool {
         latestBackupBatch(instanceURL: instance.url) != nil
+    }
+    
+    /// 最近一次一键更新后，Mod 目录是否从未被手动更改。
+    static func hasUpdateWithoutManualChanges(for instance: MinecraftInstance) -> Bool {
+        guard let batchURL = latestBackupBatch(instanceURL: instance.url),
+              let data = try? Data(contentsOf: batchURL.appending(path: "manifest.json")),
+              let manifest = try? JSONDecoder().decode(BackupManifest.self, from: data),
+              let snapshot = manifest.modSnapshot else {
+            return false
+        }
+        return snapshot == modSnapshot(instanceURL: instance.url)
+    }
+    
+    /// 获取 Mod 目录的文件状态快照。
+    private static func modSnapshot(instanceURL: URL) -> [ModFileState] {
+        let directory: URL = instanceURL.appending(path: ResourceType.mod.saveDirectory!)
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+        ) else { return [] }
+        
+        var states: [ModFileState] = []
+        for case let url as URL in enumerator {
+            // 忽略系统生成的隐藏文件
+            if url.lastPathComponent.hasPrefix(".") { continue }
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
+                  values.isRegularFile == true else {
+                continue
+            }
+            states.append(.init(
+                relativePath: relativePath(of: url, instanceURL: directory),
+                size: Int64(values.fileSize ?? 0),
+                modificationTime: Int64(((values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000).rounded())
+            ))
+        }
+        return states.sorted { $0.relativePath < $1.relativePath }
     }
     
     /// 撤回最近一次更新，返回恢复的文件数量。

@@ -104,12 +104,13 @@ class ResourcesSearchViewModel: ObservableObject {
     
     public let type: ResourceType
     public let loadingVM: MyLoadingViewModel = .init(text: "加载中")
-    private var lastSearchResponse: ModrinthAPIClient.SearchResponse?
+    private var totalHits: Int = 0
+    private let pageSize: Int = 40
     private var searchToken: Int = 0
     
     public var totalPages: Int {
-        guard let lastSearchResponse else { return 0 }
-        return Int(ceil(Double(lastSearchResponse.totalHits) / Double(lastSearchResponse.limit)))
+        guard totalHits > 0 else { return 0 }
+        return Int(ceil(Double(totalHits) / Double(pageSize)))
     }
     
     /// 筛选条件标识，用于在变化时触发重新搜索。
@@ -143,6 +144,12 @@ class ResourcesSearchViewModel: ObservableObject {
             self.currentPage = pageIndex
             loadingVM.reset()
             searchResults = nil
+            totalHits = 0
+        }
+        
+        if type == .world {
+            try await searchWorld(query, pageIndex: pageIndex, token: token)
+            return
         }
         
         let chinesePlan: ChineseModSearchPlan? = try await chinesePlanIfNeeded(for: query)
@@ -214,7 +221,7 @@ class ResourcesSearchViewModel: ObservableObject {
             
             await MainActor.run {
                 guard searchToken == token else { return }
-                lastSearchResponse = response
+                totalHits = response.totalHits
                 searchResults = results
             }
             return
@@ -238,7 +245,40 @@ class ResourcesSearchViewModel: ObservableObject {
         await MainActor.run {
             // 丢弃过期的搜索结果，避免快速切换筛选条件时出现旧数据
             guard searchToken == token else { return }
-            lastSearchResponse = response
+            totalHits = response.totalHits
+            searchResults = results
+        }
+    }
+    
+    /// 通过 CurseForge 搜索地图。
+    private func searchWorld(_ query: String, pageIndex: Int, token: Int) async throws {
+        guard let apiKey = Secrets.shared.curseforgeApiKey, !apiKey.isEmpty else {
+            throw SimpleError("缺少 CurseForge API Key，无法搜索地图，请检查 Secrets.properties 配置。")
+        }
+        let client: CurseForgeAPIClient = .init(apiKey: apiKey)
+        let sortField: Int = {
+            switch sort {
+            case .relevance: 4
+            case .downloads: 6
+            case .follows: 2
+            case .newest: 11
+            case .updated: 3
+            }
+        }()
+        let response: CurseForgeSearchResponse = try await client.search(
+            classId: 17,
+            query: query,
+            gameVersion: gameVersion.id,
+            sortField: sortField,
+            pageSize: pageSize,
+            index: pageIndex * pageSize
+        )
+        try Task.checkCancellation()
+        
+        let results: [ProjectListItemModel] = response.data.map { ProjectListItemModel($0) }
+        await MainActor.run {
+            guard searchToken == token else { return }
+            totalHits = response.pagination.totalCount
             searchResults = results
         }
     }

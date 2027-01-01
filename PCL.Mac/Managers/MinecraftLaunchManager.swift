@@ -105,13 +105,32 @@ class MinecraftLaunchManager: ObservableObject {
             options: options,
             gameLogURL: logURL
         )
-        MessageBoxManager.shared.showText(
-            title: "Minecraft 发生崩溃",
-            content: analysis.message,
-            level: .error,
+        let canRollbackMods: Bool = analysis.isModRelated && ModUpdateService.hasUpdateWithoutManualChanges(for: instance)
+        var content: String = analysis.message
+        var buttons: [MessageBoxModel.Button] = [
             .no(label: "返回"),
             .yes(label: "导出崩溃报告")
+        ]
+        if canRollbackMods {
+            content += "\n\n你刚刚一键更新了Mod，很有可能是PCL.Mac XE不小心给你升级错误了。不好意思……"
+            buttons.insert(.init(id: 2, label: "撤回Mod", type: .red), at: 1)
+        }
+        MessageBoxManager.shared.showText(
+            title: "Minecraft 发生崩溃",
+            content: content,
+            level: .error,
+            buttons: buttons
         ) { result in
+            if result == 2 {
+                do {
+                    let count: Int = try ModUpdateService.rollbackLatest(for: instance)
+                    hint("已撤回 Mod 更新，恢复 \(count) 个 Mod。", type: .finish)
+                } catch {
+                    err("撤回 Mod 更新失败：\(error.localizedDescription)")
+                    hint("撤回 Mod 更新失败：\(error.localizedDescription)", type: .critical)
+                }
+                return
+            }
             if result == 1 {
                 let dateFormatter: DateFormatter = .init()
                 dateFormatter.dateFormat = "yyyy_MM_dd_HH_mm_SS"

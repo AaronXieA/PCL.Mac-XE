@@ -169,14 +169,16 @@ struct InstalledResourcesPage: View {
                 } else {
                     hint("已更新 \(updatedMods.count) 个 Mod。", type: .finish)
                     let detail: String = updatedMods.map {
-                        "· \($0.name)：\($0.oldVersion) → \($0.newVersion)"
+                        "- \($0.name)：\($0.oldVersion) → \($0.newVersion)"
                     }.joined(separator: "\n")
-                    let choice: Int = await MessageBoxManager.shared.showTextAsync(
+                    let choice: Int = await MessageBoxManager.shared.showMarkdownAsync(
                         title: "模组更新完成（\(updatedMods.count) 个）",
-                        content: "以下 Mod 已更新：\n\(detail)\n\n如更新后出现问题，可撤回本次更新。",
+                        content: "以下 Mod 已更新：\n\n\(detail)\n\n如更新后出现问题，可撤回本次更新。",
                         level: .info,
-                        .no(label: "撤回更新", type: .red),
-                        .yes(label: "完成", type: .highlight)
+                        buttons: [
+                            .no(label: "撤回更新", type: .red),
+                            .yes(label: "完成", type: .highlight)
+                        ]
                     )
                     if choice == 0 {
                         do {

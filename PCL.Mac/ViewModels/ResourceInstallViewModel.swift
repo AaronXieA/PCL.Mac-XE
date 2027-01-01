@@ -41,6 +41,16 @@ class ResourceInstallViewModel: ObservableObject {
             selectedVersionGroup?.0 = .init(loader: nil, version: selected.0.version)
         }
         
+        if case .curseforge(let modId, _) = project.source {
+            try await loadCurseForgeVersions(
+                modId: modId,
+                selectedVersionGroup: selectedVersionGroup,
+                filterVersion: filterVersion,
+                filterLoader: filterLoader
+            )
+            return
+        }
+        
         let versions: [ModrinthVersion] = try await ModrinthAPIClient.shared.versions(ofProject: project.id, revalidate: true)
         
         // 先收集所有必装依赖的项目 id（去重），再一次性批量拉取，避免按版本逐条串行请求
@@ -110,7 +120,9 @@ class ResourceInstallViewModel: ObservableObject {
                     datePublished: ProjectListItemModel.formatLastUpdate(version.datePublished),
                     requiredDependencies: dependencies,
                     type: version.type,
-                    primaryFile: version.files.filter(\.primary).first ?? version.files.first,
+                    primaryFile: (version.files.filter(\.primary).first ?? version.files.first).map {
+                        .init(name: $0.name, url: $0.url, sha1: $0.sha1)
+                    },
                     gameVersion: key.version.id,
                     loader: key.loader
                 )
@@ -123,6 +135,90 @@ class ResourceInstallViewModel: ObservableObject {
             }
         }
         
+        await finishLoad(
+            versionMap: versionMap,
+            selectedVersionGroup: selectedVersionGroup,
+            filterVersion: filterVersion,
+            filterLoader: filterLoader
+        )
+    }
+    
+    private func loadCurseForgeVersions(
+        modId: Int32,
+        selectedVersionGroup: VersionGroup?,
+        filterVersion: String?,
+        filterLoader: ModLoader?
+    ) async throws {
+        guard let apiKey = Secrets.shared.curseforgeApiKey, !apiKey.isEmpty else {
+            throw SimpleError("缺少 CurseForge API Key，无法获取地图列表，请检查 Secrets.properties 配置。")
+        }
+        let client: CurseForgeAPIClient = .init(apiKey: apiKey)
+        let files: [CurseForgeModFile] = try await client.files(ofMod: modId, pageSize: 50)
+        let manifest: VersionManifest? = VersionManifest.shared
+        var versionMap: [VersionMapKey: [ProjectVersionModel]] = [:]
+        var selectedGroup: VersionGroup? = selectedVersionGroup
+        
+        for file in files where file.available {
+            let gameVersions: [String] = (file.gameVersions ?? []).filter { version in
+                if let manifest {
+                    return manifest.version(for: version) != nil
+                }
+                return version.range(of: #"^\d+\.\d+(\.\d+)?$"#, options: .regularExpression) != nil
+            }
+            guard !gameVersions.isEmpty else { continue }
+            
+            let displayName: String = file.displayName.flatMap { $0.isEmpty ? nil : $0 }
+                ?? (file.fileName as NSString).deletingPathExtension
+            let versionType: ModrinthVersion.VersionType = {
+                switch file.releaseType {
+                case 2: .beta
+                case 3: .alpha
+                default: .release
+                }
+            }()
+            let primaryFile: ProjectVersionModel.File = .init(
+                name: file.fileName,
+                url: file.downloadURL,
+                sha1: file.checksums["sha1"]
+            )
+            let datePublished: String = file.fileDate.map(ProjectListItemModel.formatLastUpdate(_:)) ?? "未知"
+            
+            for gameVersion in gameVersions {
+                let key: VersionMapKey = .init(loader: nil, version: .init(gameVersion))
+                let item: ProjectVersionModel = .init(
+                    id: "cf-\(file.id)",
+                    name: displayName,
+                    version: displayName,
+                    downloads: "未知",
+                    datePublished: datePublished,
+                    requiredDependencies: [],
+                    type: versionType,
+                    primaryFile: primaryFile,
+                    gameVersion: gameVersion,
+                    loader: nil
+                )
+                if let selected = selectedGroup, selected.0.compatible(with: key) {
+                    selectedGroup?.1.append(item)
+                } else {
+                    versionMap[key, default: []].append(item)
+                }
+            }
+        }
+        
+        await finishLoad(
+            versionMap: versionMap,
+            selectedVersionGroup: selectedGroup,
+            filterVersion: filterVersion,
+            filterLoader: filterLoader
+        )
+    }
+    
+    private func finishLoad(
+        versionMap: [VersionMapKey: [ProjectVersionModel]],
+        selectedVersionGroup: VersionGroup?,
+        filterVersion: String?,
+        filterLoader: ModLoader?
+    ) async {
         let versionList: VersionList = versionMap.map { ($0, $1) }.sorted(by: { $0.0 > $1.0 })
         let finalSelectedGroup: VersionGroup? = selectedVersionGroup?.1.isEmpty == true ? nil : selectedVersionGroup
         
@@ -152,6 +248,98 @@ class ResourceInstallViewModel: ObservableObject {
         }
     }
     
+    // MARK: - 地图安装
+    
+    private func createWorldInstallTask(
+        forVersion version: ProjectVersionModel,
+        file: ProjectVersionModel.File,
+        to instance: MinecraftInstance
+    ) -> MyTask<EmptyModel> {
+        let title: String = project.title
+        let versionName: String = version.version
+        return .init(
+            name: "资源下载 - \(title) \(versionName)",
+            .init(0, "下载并解压地图") { task, _ in
+                let fileManager: FileManager = .default
+                let tempRoot: URL = URLConstants.tempURL.appending(path: "world-\(UUID().uuidString)")
+                let tempZip: URL = tempRoot.appending(path: "world.zip")
+                let extractDirectory: URL = tempRoot.appending(path: "extracted")
+                let savesDirectory: URL = instance.url.appending(path: "saves")
+                try fileManager.createDirectory(at: extractDirectory, withIntermediateDirectories: true)
+                try fileManager.createDirectory(at: savesDirectory, withIntermediateDirectories: true)
+                defer { try? fileManager.removeItem(at: tempRoot) }
+                
+                try await FileDownloader.shared.download(
+                    url: file.url,
+                    destination: tempZip,
+                    sha1: file.sha1,
+                    progressHandler: task.setProgress(_:)
+                )
+                try Task.checkCancellation()
+                
+                try fileManager.unzipItem(at: tempZip, to: extractDirectory)
+                try Task.checkCancellation()
+                
+                let worldSource: URL = Self.findWorldDirectory(in: extractDirectory)
+                let baseName: String = worldSource.standardizedFileURL.path == extractDirectory.standardizedFileURL.path
+                    ? title
+                    : worldSource.lastPathComponent
+                let worldName: String = Self.uniqueWorldName(base: baseName, in: savesDirectory)
+                let targetURL: URL = savesDirectory.appending(path: worldName)
+                try fileManager.moveItem(at: worldSource, to: targetURL)
+            }
+        )
+    }
+    
+    /// 在解压后的目录中定位地图文件夹。
+    private static func findWorldDirectory(in root: URL) -> URL {
+        let fileManager: FileManager = .default
+        let contents: [URL] = (try? fileManager.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        let directories: [URL] = contents.filter {
+            (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }
+        
+        if contents.count == 1, let directory = directories.first {
+            return directory
+        }
+        if fileManager.fileExists(atPath: root.appending(path: "level.dat").path) {
+            return root
+        }
+        if let enumerator = fileManager.enumerator(
+            at: root,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            for case let url as URL in enumerator where url.lastPathComponent == "level.dat" {
+                return url.deletingLastPathComponent()
+            }
+        }
+        if directories.count == 1, let directory = directories.first {
+            return directory
+        }
+        return root
+    }
+    
+    /// 生成在 saves 目录中不重复的地图文件夹名。
+    private static func uniqueWorldName(base: String, in savesDirectory: URL) -> String {
+        let sanitized: String = base
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback: String = sanitized.isEmpty ? "新地图" : sanitized
+        var candidate: String = fallback
+        var index: Int = 2
+        while FileManager.default.fileExists(atPath: savesDirectory.appending(path: candidate).path) {
+            candidate = "\(fallback) (\(index))"
+            index += 1
+        }
+        return candidate
+    }
+    
     /// 检查实例是否可以安装某个版本。
     /// - Parameters:
     ///   - instance: 当前实例。
@@ -174,6 +362,10 @@ class ResourceInstallViewModel: ObservableObject {
     public func createInstallTask(forVersion version: ProjectVersionModel, to instance: MinecraftInstance) async throws -> MyTask<EmptyModel> {
         guard let primaryFile = version.primaryFile else {
             throw SimpleError("这个版本中没有主要文件！")
+        }
+        
+        if project.type == .world {
+            return createWorldInstallTask(forVersion: version, file: primaryFile, to: instance)
         }
         
         let saveDirectoryName = project.type.saveDirectory ?? ""

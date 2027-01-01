@@ -110,7 +110,7 @@ struct ResourcesSearchPage: View {
         switch viewModel.type {
         case .mod: 3
         case .modpack: 2
-        case .resourcepack, .shader: 1
+        case .resourcepack, .shader, .world: 1
         }
     }
     

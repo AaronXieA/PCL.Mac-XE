@@ -16,6 +16,12 @@ struct ProjectVersionModel: Identifiable {
         public let project: ProjectListItemModel
     }
     
+    struct File {
+        public let name: String
+        public let url: URL
+        public let sha1: String?
+    }
+    
     public let id: String
     public let name: String
     public let version: String
@@ -23,7 +29,7 @@ struct ProjectVersionModel: Identifiable {
     public let datePublished: String
     public let requiredDependencies: [Dependency]
     public let type: ModrinthVersion.VersionType
-    public let primaryFile: ModrinthVersion.File?
+    public let primaryFile: File?
     public let gameVersion: String
     public let loader: ModLoader?
 }

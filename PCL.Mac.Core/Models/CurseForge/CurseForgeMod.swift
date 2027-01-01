@@ -10,19 +10,51 @@ import Foundation
 public struct CurseForgeMod: Codable {
     public let id: Int32
     public let name: String
+    public let slug: String?
     public let summary: String
-    public let logo: CurseForgeModAsset
+    public let logo: CurseForgeModAsset?
     public let classId: Int?
+    public let downloadCount: Int?
+    public let dateModified: String?
+    public let categories: [CurseForgeCategory]?
     
     public var projectType: ResourceType? {
         switch classId {
         case 12: .resourcepack
         case 6: .mod
+        case 17: .world
         case 4471: .modpack
         case 6552: .shader
         default: nil
         }
     }
+    
+    public var modifiedDate: Date? {
+        guard let dateModified else { return nil }
+        let formatter: ISO8601DateFormatter = .init()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: dateModified) { return date }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: dateModified)
+    }
+}
+
+public struct CurseForgeCategory: Codable {
+    public let id: Int
+    public let name: String
+    public let slug: String?
+}
+
+public struct CurseForgeSearchResponse: Codable {
+    public let data: [CurseForgeMod]
+    public let pagination: CurseForgePagination
+}
+
+public struct CurseForgePagination: Codable {
+    public let index: Int
+    public let pageSize: Int
+    public let resultCount: Int
+    public let totalCount: Int
 }
 
 public struct CurseForgeModAsset: Codable {
@@ -59,6 +91,7 @@ public struct CurseForgeModFile: Codable {
     public let gameVersions: [String]?
     public let hashes: [FileHash]
     public let downloadURL: URL
+    public let releaseType: Int?
     
     public var checksums: [String: String] {
         return hashes.reduce(into: [:]) { result, hash in
@@ -71,7 +104,7 @@ public struct CurseForgeModFile: Codable {
     }
     
     private enum CodingKeys: String, CodingKey {
-        case id, modId, fileName, displayName, fileDate, gameVersions, hashes
+        case id, modId, fileName, displayName, fileDate, gameVersions, hashes, releaseType
         case available = "isAvailable", downloadURL = "downloadUrl"
     }
     
@@ -85,6 +118,7 @@ public struct CurseForgeModFile: Codable {
         self.gameVersions = try? container.decode([String].self, forKey: .gameVersions)
         self.hashes = try container.decode([CurseForgeModFile.FileHash].self, forKey: .hashes)
         self.available = try container.decode(Bool.self, forKey: .available)
+        self.releaseType = try? container.decode(Int.self, forKey: .releaseType)
         self.downloadURL = try container.decodeIfPresent(URL.self, forKey: .downloadURL) ?? .init(string: "https://edge.forgecdn.net/files/\(id / 1000)/\(id % 1000)/\(fileName)")!
     }
     

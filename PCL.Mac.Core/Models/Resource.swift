@@ -8,7 +8,7 @@
 import Foundation
 
 public enum ResourceType: String, Codable {
-    case mod, modpack, resourcepack, shader
+    case mod, modpack, resourcepack, shader, world
     
     public var saveDirectory: String? {
         switch self {
@@ -16,6 +16,7 @@ public enum ResourceType: String, Codable {
         case .modpack: nil
         case .resourcepack: "resourcepacks"
         case .shader: "shaderpacks"
+        case .world: "saves"
         }
     }
 }

@@ -15,6 +15,8 @@ struct CrashAnalysisResult {
     let reasons: [String]
     /// 分析时读取到的日志文件，键为报告内文件名。
     let logFiles: [String: String]
+    /// 是否检测到与 Mod 相关的错误。
+    let isModRelated: Bool
 }
 
 final class CrashAnalyzer {
@@ -66,6 +68,15 @@ final class CrashAnalyzer {
         case unknown
     }
 
+    /// 判断为 Mod 相关错误的原因集合。
+    private static let modRelatedReasons: Set<CrashReason> = [
+        .extractedMod, .specialModName, .certainMod, .suspectedMod, .modConfig,
+        .modMixinFailed, .modLoaderError, .modInitFailed, .duplicateMod,
+        .incompatibleMods, .missingDependency, .modResolution, .tooManyMods,
+        .nightConfigBug, .stackKeyword, .shadersModWithOptifine, .optifineForge,
+        .forgeError, .fabricError
+    ]
+
     private let instance: MinecraftInstance
     private let options: LaunchOptions
     private let gameLogURL: URL
@@ -114,7 +125,8 @@ final class CrashAnalyzer {
             message += "\n\n你可以查看错误报告了解错误具体是如何发生的。"
             message += "\n如果要寻求帮助，请把错误报告文件发给对方，而不是发送这个窗口的照片或者截图。"
         }
-        return CrashAnalysisResult(message: message, reasons: reasons, logFiles: rawFiles)
+        let isModRelated: Bool = crashReasons.keys.contains { Self.modRelatedReasons.contains($0) }
+        return CrashAnalysisResult(message: message, reasons: reasons, logFiles: rawFiles, isModRelated: isModRelated)
     }
 
     // MARK: - 日志收集

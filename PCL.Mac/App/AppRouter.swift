@@ -19,7 +19,7 @@ enum AppRoute: Identifiable, Hashable, Equatable {
     case instanceConfig(id: String), installedResources(id: String, type: ResourceType)
     
     // 下载页面的子页面
-    case minecraftDownload, minecraftInstallOptions(version: VersionManifest.Version), modDownload, resourcepackDownload, shaderpackDownload, modpackDownload
+    case minecraftDownload, minecraftInstallOptions(version: VersionManifest.Version), modDownload, resourcepackDownload, shaderpackDownload, modpackDownload, worldDownload, favorites
     case projectInstall(project: ProjectListItemModel, target: InstallTarget, filterVersion: String?, filterLoader: ModLoader?)
     
     // 联机页面的子页面
@@ -88,6 +88,11 @@ class AppRouter: ObservableObject {
         if case .instanceSettings(let id) = route { append(.instanceConfig(id: id)) }
     }
     
+    /// 直接切换到下载页面的指定子页面。
+    func setDownloadPage(_ route: AppRoute) {
+        path = [.download, route]
+    }
+    
     func removeLast() {
         if path.count > 1 {
             path.removeLast()
@@ -118,6 +123,10 @@ struct AppRouterView: View {
             ResourcesSearchPage(type: .shader)
         case .modpackDownload:
             ResourcesSearchPage(type: .modpack)
+        case .worldDownload:
+            ResourcesSearchPage(type: .world)
+        case .favorites:
+            FavoritesPage()
         case .projectInstall(let project, let target, let filterVersion, let filterLoader):
             ResourceInstallPage(
                 instanceManager: instanceManager,
@@ -149,8 +158,13 @@ struct AppRouterView: View {
         case .instanceConfig(let id):
             InstanceConfigPage(instanceManager: instanceManager, id: id)
         case .installedResources(let id, let type):
-            InstalledResourcesPage(instanceManager: instanceManager, id: id, type: type)
-                .id(router.last)
+            if type == .world {
+                InstalledWorldsPage(instanceManager: instanceManager, id: id)
+                    .id(router.last)
+            } else {
+                InstalledResourcesPage(instanceManager: instanceManager, id: id, type: type)
+                    .id(router.last)
+            }
         default:
             Spacer()
         }
@@ -172,7 +186,7 @@ struct AppSidebarView: View {
         case .launch: LaunchSidebar(instanceManager: instanceManager)
         case .instanceList: InstanceListSidebar(instanceManager: instanceManager)
         case .instanceSettings(let id), .instanceConfig(let id), .installedResources(let id, _): InstanceSettingsSidebar(id: id)
-        case .minecraftDownload, .modDownload, .resourcepackDownload, .shaderpackDownload, .modpackDownload: DownloadSidebar()
+        case .minecraftDownload, .modDownload, .resourcepackDownload, .shaderpackDownload, .modpackDownload, .worldDownload, .favorites: DownloadSidebar()
         case .multiplayer, .multiplayerSub, .multiplayerSettings: MultiplayerSidebar()
         case .settings, .launcherSettings, .javaSettings, .otherSettings: SettingsSidebar()
         case .more, .about, .toolbox: MoreSidebar()
@@ -187,7 +201,7 @@ struct AppSidebarView: View {
         case .tasks: "tasks"
         case .instanceList: "instance-list"
         case .instanceSettings, .instanceConfig, .installedResources: "instance-settings"
-        case .minecraftDownload, .modDownload, .resourcepackDownload, .shaderpackDownload, .modpackDownload: "download"
+        case .minecraftDownload, .modDownload, .resourcepackDownload, .shaderpackDownload, .modpackDownload, .worldDownload, .favorites: "download"
         case .multiplayer, .multiplayerSub, .multiplayerSettings: "multiplayer"
         case .settings, .launcherSettings, .javaSettings, .otherSettings: "settings"
         case .more, .about, .toolbox: "more"

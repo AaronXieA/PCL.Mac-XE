@@ -8,7 +8,12 @@
 import Foundation
 import Core
 
-struct ProjectListItemModel: Identifiable, Equatable, Hashable {
+enum ProjectSource: Codable, Hashable {
+    case modrinth(projectId: String)
+    case curseforge(modId: Int32, slug: String?)
+}
+
+struct ProjectListItemModel: Identifiable, Equatable, Hashable, Codable {
     public let id: String
     public let title: String
     public let description: String
@@ -20,8 +25,9 @@ struct ProjectListItemModel: Identifiable, Equatable, Hashable {
     public let downloads: String
     public let lastUpdate: String
     public let chineseTitle: String?
+    public let source: ProjectSource
     
-    public init(id: String, title: String, description: String, type: ResourceType, iconURL: URL?, tags: [String], supportDescription: String, onlySupportsSnapshot: Bool, downloads: String, lastUpdate: String, chineseTitle: String? = nil) {
+    public init(id: String, title: String, description: String, type: ResourceType, iconURL: URL?, tags: [String], supportDescription: String, onlySupportsSnapshot: Bool, downloads: String, lastUpdate: String, chineseTitle: String? = nil, source: ProjectSource) {
         self.id = id
         self.title = title
         self.description = description
@@ -33,6 +39,7 @@ struct ProjectListItemModel: Identifiable, Equatable, Hashable {
         self.downloads = downloads
         self.lastUpdate = lastUpdate
         self.chineseTitle = chineseTitle
+        self.source = source
     }
     
     public init(_ project: ModrinthProject, chineseTitle: String? = nil) {
@@ -49,7 +56,24 @@ struct ProjectListItemModel: Identifiable, Equatable, Hashable {
             onlySupportsSnapshot: onlySupportsSnapshot,
             downloads: Self.formatDownloads(project.downloads),
             lastUpdate: Self.formatLastUpdate(project.lastUpdate),
-            chineseTitle: chineseTitle
+            chineseTitle: chineseTitle,
+            source: .modrinth(projectId: project.id)
+        )
+    }
+    
+    public init(_ mod: CurseForgeMod) {
+        self.init(
+            id: "cf-\(mod.id)",
+            title: mod.name,
+            description: mod.summary,
+            type: mod.projectType ?? .mod,
+            iconURL: mod.logo?.thumbnailURL ?? mod.logo?.url,
+            tags: (mod.categories ?? []).prefix(3).map(\.name),
+            supportDescription: "CurseForge",
+            onlySupportsSnapshot: false,
+            downloads: mod.downloadCount.map(Self.formatDownloads(_:)) ?? "未知",
+            lastUpdate: mod.modifiedDate.map(Self.formatLastUpdate(_:)) ?? "未知",
+            source: .curseforge(modId: mod.id, slug: mod.slug)
         )
     }
     
