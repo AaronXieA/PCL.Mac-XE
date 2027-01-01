@@ -130,6 +130,11 @@ class InstalledResourcesViewModel: ObservableObject {
         resource.url = newURL
     }
     
+    func delete(_ resource: ResourceDisplayModel) throws {
+        log("正在删除资源 \(resource.fileName)")
+        try FileManager.default.trashItem(at: resource.url, resultingItemURL: nil)
+    }
+    
     func loadInfo(for resource: ResourceDisplayModel) async throws -> ProjectListItemModel? {
         for source in resource.sources {
             if case .modrinth(let projectId) = source {

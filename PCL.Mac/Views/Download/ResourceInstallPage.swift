@@ -98,8 +98,8 @@ struct ResourceInstallPage: View {
         .task(id: viewModel.project) {
             do {
                 try await viewModel.load(
-                    // “当前实例”永远指游戏主页面当前选中的实例，与搜索页的安装目标无关
-                    selectedInstance: instanceVM.currentInstance,
+                    // 优先使用搜索页指定的安装目标，未指定时使用游戏主页面当前选中的实例
+                    selectedInstance: targetInstanceForLoad,
                     filterVersion: filterVersion,
                     filterLoader: filterLoader
                 )
@@ -111,11 +111,27 @@ struct ResourceInstallPage: View {
         }
     }
     
+    /// 仅用于加载版本列表的目标实例，不会弹出提示。
+    private var targetInstanceForLoad: MinecraftInstance? {
+        switch target.kind {
+        case .specific(let id):
+            for repository in instanceManager.repositories.values {
+                if let instance = repository.instance(id: id) {
+                    return instance
+                }
+            }
+            return instanceVM.currentInstance
+        case .none, .current:
+            return instanceVM.currentInstance
+        }
+    }
+    
     /// 解析搜索页指定的安装目标；未指定或实例已被删除时回退到当前实例。
     private func resolveTargetInstance() -> MinecraftInstance? {
         switch target.kind {
         case .none:
-            return nil
+            // “不选择”只用于筛选，下载时仍回退到当前实例
+            return instanceVM.currentInstance
         case .current:
             return instanceVM.currentInstance
         case .specific(let id):

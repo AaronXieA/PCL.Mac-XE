@@ -339,6 +339,8 @@ private struct ResourceListItem: View {
                     }
                     ListItemButton(.resource(resource.disabled ? .btnEnable : .btnDisable), clickPerform: toggleDisabled)
                         .animation(.easeInOut(duration: 0.1), value: resource.disabled)
+                    ListItemButton(.system("trash"), scale: 0.8, clickPerform: confirmDelete)
+                        .help("删除")
                 }
                 .padding(.horizontal, 4)
                 .allowsHitTesting(hovered)
@@ -374,6 +376,28 @@ private struct ResourceListItem: View {
             let type = resource.disabled ? "启用" : "禁用"
             err("\(type)资源失败：\(error.localizedDescription)")
             hint("\(type)资源失败：\(error.localizedDescription)", type: .critical)
+        }
+    }
+    
+    private func confirmDelete() {
+        Task {
+            let typeName: String = viewModel.type.localizedName
+            let choice: Int = await MessageBoxManager.shared.showTextAsync(
+                title: "确认删除\(typeName)",
+                content: "确定要删除\(typeName)「\(resource.name)」吗？\n文件 \(resource.fileName) 将被移到废纸篓，删除后需要重新下载才能恢复。",
+                level: .info,
+                .no(),
+                .yes(label: "删除", type: .red)
+            )
+            guard choice == 1 else { return }
+            do {
+                try viewModel.delete(resource)
+                hint("已删除\(typeName) \(resource.name)。", type: .finish)
+                try await viewModel.load(resetPage: false)
+            } catch {
+                err("删除资源失败：\(error.localizedDescription)")
+                hint("删除资源失败：\(error.localizedDescription)", type: .critical)
+            }
         }
     }
 }
