@@ -24,7 +24,8 @@ class UpdateManager {
 
     public func checkUpdates() async throws -> UpdateModel.Version? {
         if Metadata.debugMode { return nil }
-        let localVersion: String = "\(Metadata.appVersion).\(Metadata.bundleVersion)"
+        // CFBundleVersion 会被构建脚本设为 git 提交数，不能参与版本比较，直接使用 CFBundleShortVersionString
+        let localVersion: String = Metadata.appVersion
         if let release = try? await HTTPClient.shared.get(updateMetadataURL, throwOnError: true, revalidate: true).decode(GitHubRelease.self) {
             let latestVersion: String = release.tagName.hasPrefix("v") ? String(release.tagName.dropFirst()) : release.tagName
             // 与「a.b.c.d」形式对齐：d 为热修复序号，对应 CFBundleVersion
@@ -53,10 +54,7 @@ class UpdateManager {
     
     /// 获取当前版本的更新内容。优先按当前版本号查找对应的 Release，失败时回退到最新 Release。
     public func fetchChangelog() async throws -> (version: String, body: String, url: URL) {
-        var tags: [String] = ["v\(Metadata.appVersion)"]
-        if Metadata.bundleVersion != 0 {
-            tags.insert("v\(Metadata.appVersion).\(Metadata.bundleVersion)", at: 0)
-        }
+        let tags: [String] = ["v\(Metadata.appVersion)"]
         for tag in tags {
             guard let url: URL = .init(string: "https://api.github.com/repos/AaronXieA/PCL.Mac-XE/releases/tags/\(tag)") else { continue }
             if let release: GitHubRelease = try? await HTTPClient.shared.get(url, throwOnError: true, revalidate: true).decode(GitHubRelease.self) {
