@@ -185,6 +185,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             try LauncherConfig.save()
         }
         EasyTierManager.shared.terminateAll()
+        TerracottaManager.shared.shutdown()
     }
     
     private func addEscapeMonitor() {
